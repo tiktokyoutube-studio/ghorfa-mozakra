@@ -60,6 +60,10 @@ details.set{margin-top:18px;border-radius:16px;background:var(--card);border:1px
 details.set summary{padding:14px 0;font-weight:700;font-size:.92rem;color:var(--mut);cursor:pointer;list-style:none}
 details.set summary::-webkit-details-marker{display:none}
 details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
+.vsel{width:100%;padding:12px 14px;border-radius:12px;background:var(--bg2);border:1px solid var(--line);color:var(--txt);font-family:inherit;font-size:.9rem}
+.ttshint{position:fixed;left:50%;transform:translateX(-50%);bottom:140px;background:#1d2b47;border:1px solid var(--line);
+  color:var(--txt);padding:8px 14px;border-radius:20px;font-size:.8rem;z-index:60}
+.ttshint b{color:var(--acc)}
 .setline{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:.9rem}
 .setline small{display:block;color:var(--mut);font-size:.78rem;font-weight:400}
 .switch{width:52px;height:30px;border-radius:20px;background:#2a3a58;position:relative;flex:0 0 auto;transition:.2s}
@@ -159,8 +163,17 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
         <div class="switch on" id="swSpk"></div>
       </div>
       <div style="font-size:.78rem;color:#ffd79a;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.25);padding:9px 11px;border-radius:10px;line-height:1.5">
-        من غير مفتاح، المساعد بيسمح بسؤال كل ٤٥ ثانية. مفتاح Gemini مجاني من aistudio.google.com وبيدي ٢٥٠ سؤال في اليوم.
+        من غير مفتاح، المساعد بيسمح بسؤال كل ٤٥ ثانية، وصوته صوت الموبايل. بمفتاح Gemini مجاني من aistudio.google.com: الشرح أسرع وأدق، والصوت بيبقى صوت Gemini الطبيعي (مجاني على الخطة المجانية).
       </div>
+      <div class="setline"><div>صوت المستر<small>بيشتغل لما تحط مفتاح Gemini</small></div></div>
+      <select id="voiceSel" class="vsel">
+        <option value="Charon">شارون — صوت معلّم</option>
+        <option value="Kore">كوري — واضح وهادي</option>
+        <option value="Sulafat">سولافات — دافئ</option>
+        <option value="Sadaltager">سادالتاجر — خبير</option>
+        <option value="Puck">باك — حيوي</option>
+      </select>
+      <button class="btn small" id="btnTestVoice" style="align-self:flex-start">🔊 جرّب الصوت</button>
       <div class="keyrow">
         <div class="setline" style="margin-bottom:6px">
           <div>مفتاح Gemini (اختياري)<small>لو حطيته، الشرح يبقى أدق وأسرع. من aistudio.google.com مجانًا</small></div>
@@ -209,6 +222,8 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
 </div>
 
 <audio id="remote" autoplay playsinline></audio>
+<audio id="ttsAudio"></audio>
+<div id="ttsHint" class="ttshint hidden"><b>🔊</b> بيجهّز الصوت…</div>
 <div id="toast" class="toast hidden"></div>
 
 <script src="peerjs.min.js"></script>
@@ -238,6 +253,7 @@ const S={
   tts:localStorage.getItem('gz_tts')!=='0',
   spk:localStorage.getItem('gz_spk')!=='0',
   gkey:localStorage.getItem('gz_gkey')||'',
+  voice:localStorage.getItem('gz_voice')||'Charon',
   role:null, code:null,
   peer:null, conn:null, call:null,
   mic:null, micDenied:false, muted:false,
@@ -248,7 +264,7 @@ const $=s=>document.querySelector(s);
 const el={};
 ['home','room','subjects','myName','btnCreate','btnJoin','joinBox','codeInput','btnJoinGo',
  'roomCode','statusPill','btnLeave','btnCopy','btnShare','btnMic','btnSpk2','callState','chat','quick',
- 'qInput','btnSend','btnTalk','roomSubj','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
+ 'qInput','btnSend','btnTalk','roomSubj','voiceSel','btnTestVoice','ttsAudio','ttsHint','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
 
 /* ================= helpers ================= */
 function toast(t,ms=2600){el.toast.textContent=t;el.toast.classList.remove('hidden');
@@ -287,6 +303,7 @@ function renderSubjects(){
 }
 function syncSettings(){
   el.myName.value=S.name; el.gkey.value=S.gkey;
+  if(el.voiceSel)el.voiceSel.value=S.voice;
   el.swTts.classList.toggle('on',S.tts);
   el.swSpk.classList.toggle('on',S.spk);
 }
@@ -294,6 +311,11 @@ el.swTts.onclick=()=>{S.tts=!S.tts;localStorage.setItem('gz_tts',S.tts?'1':'0');
 el.swSpk.onclick=()=>{S.spk=!S.spk;localStorage.setItem('gz_spk',S.spk?'1':'0');syncSettings();
   el.remote.muted=!S.spk; el.btnSpk2.classList.toggle('off',!S.spk);};
 el.gkey.onchange=()=>{S.gkey=el.gkey.value.trim();localStorage.setItem('gz_gkey',S.gkey);};
+el.voiceSel.onchange=()=>{S.voice=el.voiceSel.value;localStorage.setItem('gz_voice',S.voice);};
+el.btnTestVoice.onclick=()=>{
+  if(!S.tts){S.tts=true;localStorage.setItem('gz_tts','1');syncSettings();}
+  speak('أهلاً بيك. أنا المستر، هنشرح الدرس بالراحة خطوة خطوة، وأي حاجة مش واضحة اسألني.');
+};
 el.myName.onchange=()=>{S.name=el.myName.value.trim();localStorage.setItem('gz_name',S.name);};
 
 el.btnJoin.onclick=()=>{el.joinBox.classList.toggle('hidden');
@@ -339,7 +361,7 @@ function addMsg(m){
   if(m.who==='ai'){
     who.innerHTML=`<span>🤖 المستر · ${esc(subjName(m.subject||S.subject))}</span>`;
     const spk=document.createElement('button'); spk.className='spk'; spk.textContent='🔊';
-    spk.onclick=()=>speak(m.text); who.appendChild(spk);
+    spk.onclick=()=>speak(m.text,spk); who.appendChild(spk);
   }else{
     who.textContent=(m.who==='me'?'أنا':(m.name||'صاحبك'));
   }
@@ -661,33 +683,115 @@ el.btnSend.onclick=()=>ask(el.qInput.value);
 el.qInput.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();ask(el.qInput.value);}};
 el.quick.querySelectorAll('button').forEach(b=>b.onclick=()=>ask(b.dataset.q));
 
-/* ================= TTS ================= */
-let voicesLoaded=false;
-function arVoice(){
-  const vs=window.speechSynthesis?speechSynthesis.getVoices():[];
-  return vs.find(v=>/ar(-|_)?(EG|SA|AE)?/i.test(v.lang))||vs.find(v=>/^ar/i.test(v.lang))||null;
+/* ================= TTS: Gemini voice, device fallback ================= */
+const ttsCache=new Map(); const TTS_MAX=24;
+function hashStr(t){let h=5381;for(let i=0;i<t.length;i++)h=((h*33)^t.charCodeAt(i))>>>0;return h.toString(36);}
+function b64bytes(b64){const bin=atob(b64);const n=bin.length;const u=new Uint8Array(n);for(let i=0;i<n;i++)u[i]=bin.charCodeAt(i);return u;}
+function pcmToWav(u,rate){
+  rate=rate||24000;
+  const h=new ArrayBuffer(44),v=new DataView(h);
+  const w=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i));};
+  w(0,'RIFF');v.setUint32(4,36+u.length,true);w(8,'WAVE');w(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,rate,true);v.setUint32(28,rate*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  w(36,'data');v.setUint32(40,u.length,true);
+  return new Blob([h,u],{type:'audio/wav'});
 }
-if(window.speechSynthesis){ speechSynthesis.onvoiceschanged=()=>{voicesLoaded=true;}; }
-function speak(text){
-  if(!S.tts||!window.speechSynthesis||!text)return;
+function findAudio(o){
+  if(!o||typeof o!=='object')return null;
+  if(Array.isArray(o)){for(const x of o){const r=findAudio(x);if(r)return r;}return null;}
+  const mt=String(o.mime_type||o.mimeType||'');
+  if(typeof o.data==='string'&&o.data.length>400&&(mt?mt.indexOf('audio')>=0:true))return {b64:o.data,mime:mt};
+  for(const k in o){const v=o[k];if(v&&typeof v==='object'){const r=findAudio(v);if(r)return r;}}
+  return null;
+}
+function showTtsHint(t){el.ttsHint.innerHTML='<b>🔊</b> '+(t||'بيجهّز الصوت…');el.ttsHint.classList.remove('hidden');}
+function hideTtsHint(){el.ttsHint.classList.add('hidden');}
+function stopSpeak(){try{el.ttsAudio.pause();el.ttsAudio.currentTime=0;}catch(e){}
+  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}}
+
+async function geminiTTS(text){
+  const key=S.gkey, voice=S.voice||'Charon';
+  const style='natural, warm Egyptian teacher explaining to a student, clear, unhurried, friendly';
+  const model='gemini-3.8-flash-tts', lite='gemini-3.8-flash-lite-tts';
+  const tries=[
+    ['https://generativelanguage.googleapis.com/v1beta/interactions',
+      {model:model,input:[{type:'user_input',content:[{type:'text',text:text,annotations:[{type:'speech_metadata',style:style}]}]}],
+       response_format:{type:'audio'},generation_config:{speech_config:[{voice:voice}]}}],
+    ['https://generativelanguage.googleapis.com/v1beta/interactions',
+      {model:lite,input:text,response_format:{type:'audio'},generation_config:{speech_config:[{voice:voice}]}}],
+    ['https://generativelanguage.googleapis.com/v1beta/models/'+model+':generateContent',
+      {contents:[{parts:[{text:text}]}],generationConfig:{responseModalities:['AUDIO'],
+       speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}],
+    ['https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent',
+      {contents:[{parts:[{text:text}]}],generationConfig:{responseModalities:['AUDIO'],
+       speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:voice}}}}}]
+  ];
+  for(const [url,body] of tries){
+    try{
+      const sep=url.indexOf('?')>=0?'&':'?';
+      const r=await fetch(url+sep+'key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(body)});
+      if(!r.ok)continue;
+      const j=await r.json();
+      const a=findAudio(j); if(!a)continue;
+      const bytes=b64bytes(a.b64);
+      const isWav=bytes.length>4&&bytes[0]===82&&bytes[1]===73&&bytes[2]===70&&bytes[3]===70;
+      return URL.createObjectURL(isWav?new Blob([bytes],{type:'audio/wav'}):pcmToWav(bytes,24000));
+    }catch(e){}
+  }
+  return null;
+}
+
+function deviceSpeak(text){
+  if(!window.speechSynthesis||!text)return;
   try{
     speechSynthesis.cancel();
-    const clean=String(text).replace(/[*_#`]/g,'').replace(/\n+/g,'\n');
+    const clean=String(text).replace(/[*_#`]/g,'');
     const parts=clean.split(/(?<=[.!؟\n])\s+/).filter(Boolean);
-    let buf='';
-    const chunks=[];
-    for(const p of parts){
-      if((buf+p).length>180){ if(buf)chunks.push(buf); buf=p; } else buf+=' '+p;
-    }
+    let buf='';const chunks=[];
+    for(const p of parts){ if((buf+p).length>180){if(buf)chunks.push(buf);buf=p;} else buf+=' '+p; }
     if(buf)chunks.push(buf);
-    const v=arVoice();
-    chunks.slice(0,12).forEach((c,i)=>{
+    const vs=speechSynthesis.getVoices();
+    const v=vs.find(x=>/^ar/i.test(x.lang))||null;
+    chunks.slice(0,12).forEach(c=>{
       const u=new SpeechSynthesisUtterance(c);
-      u.lang='ar-EG'; if(v)u.voice=v; u.rate=0.98; u.pitch=1;
-      if(i===0)u.onstart=()=>{};
+      u.lang='ar-EG'; if(v)u.voice=v; u.rate=0.98;
       speechSynthesis.speak(u);
     });
   }catch(e){}
+}
+
+function playTts(url,btn){
+  try{
+    el.ttsAudio.src=url;
+    const p=el.ttsAudio.play();
+    if(p&&p.catch)p.catch(()=>{ if(btn)btn.textContent='🔊'; });
+  }catch(e){}
+}
+
+async function speak(text,btn){
+  if(!S.tts||!text)return;
+  stopSpeak();
+  const clean=String(text).replace(/[*_#`]/g,'').slice(0,1400);
+  if(!S.gkey){ deviceSpeak(clean); return; }
+  const ck=hashStr(clean)+'|'+S.voice;
+  const hit=ttsCache.get(ck);
+  if(hit){ playTts(hit,btn); return; }
+  if(btn)btn.textContent='⏳';
+  showTtsHint('بيجهّز صوت Gemini…');
+  let url=null;
+  try{ url=await geminiTTS(clean); }catch(e){}
+  hideTtsHint();
+  if(btn)btn.textContent='🔊';
+  if(!url){ deviceSpeak(clean); return; }
+  if(ttsCache.size>=TTS_MAX){
+    const k=ttsCache.keys().next().value;
+    try{URL.revokeObjectURL(ttsCache.get(k));}catch(e){}
+    ttsCache.delete(k);
+  }
+  ttsCache.set(ck,url);
+  playTts(url,btn);
 }
 
 /* ================= speech to text ================= */

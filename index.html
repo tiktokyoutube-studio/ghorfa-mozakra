@@ -73,6 +73,9 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
 .keyrow input{width:100%;padding:11px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--txt);font-size:.85rem;direction:ltr}
 
 /* ===== room ===== */
+.linkbar{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line);font-size:.74rem;color:var(--mut)}
+.linkbar code{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9fe9d8;direction:ltr;text-align:left;font-size:.72rem}
+.linkbar button{flex:0 0 auto;padding:3px 9px;border-radius:8px;background:var(--card);border:1px solid var(--line);font-size:.75rem}
 .roomsubj{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
 .roomsubj::-webkit-scrollbar{display:none}
 .roomsubj button{flex:0 0 auto;padding:6px 11px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-size:.78rem;color:var(--mut);font-weight:700}
@@ -197,6 +200,12 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
     <span class="pill wait" id="statusPill">بانتظار صاحبك…</span>
   </div>
 
+  <div class="linkbar" id="linkBar">
+    <span>لينك الغرفة</span>
+    <code id="roomLink">—</code>
+    <button id="btnCopyLink">نسخ</button>
+  </div>
+
   <div class="callbar">
     <button class="cbtn" id="btnMic">🎤 المايك</button>
     <button class="cbtn" id="btnSpk2">🔊 الصوت</button>
@@ -265,7 +274,7 @@ const S={
 const $=s=>document.querySelector(s);
 const el={};
 ['home','room','subjects','myName','btnCreate','btnJoin','joinBox','codeInput','btnJoinGo',
- 'roomCode','statusPill','btnLeave','btnCopy','btnShare','btnMic','btnSpk2','callState','chat','quick',
+ 'roomCode','statusPill','btnLeave','btnCopy','btnShare','roomLink','btnCopyLink','linkBar','btnMic','btnSpk2','callState','chat','quick',
  'qInput','btnSend','btnTalk','roomSubj','voiceSel','btnTestVoice','ttsAudio','ttsHint','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
 
 /* ================= helpers ================= */
@@ -333,9 +342,32 @@ el.btnJoinGo.onclick=()=>{
 el.codeInput.onkeydown=e=>{if(e.key==='Enter')el.btnJoinGo.click();};
 
 /* ================= room screen ================= */
+function roomUrl(code){
+  return location.origin + location.pathname + '?room=' + (code||S.code);
+}
+function codeFromUrl(){
+  try{
+    const q=new URLSearchParams(location.search||'');
+    let c=q.get('room')||q.get('code')||'';
+    if(!c && location.hash){
+      const m=/(?:room|code)=([0-9]{4,6})/.exec(location.hash);
+      if(m)c=m[1];
+    }
+    c=String(c).replace(/\D/g,'');
+    return c.length>=4?c:'';
+  }catch(e){return '';}
+}
+function autoJoinFromLink(){
+  const c=codeFromUrl();
+  if(!c)return false;
+  if(!S.name){ S.name='صاحبك'; }
+  joinRoom(c);
+  return true;
+}
 function showRoom(){
   el.home.classList.add('hidden'); el.room.classList.remove('hidden');
   el.roomCode.textContent=S.code;
+  if(el.roomLink)el.roomLink.textContent=roomUrl(S.code);
   el.chat.innerHTML=''; S.msgs={}; renderSubjects();
   setStatus('wait','بانتظار صاحبك…');
   addMsg({who:'ai',subject:S.subject,text:
@@ -406,9 +438,9 @@ function startPeer(){
   });
   p.on('error',err=>{
     if(err.type==='peer-unavailable'){
-      if(S.role==='guest'&&S.joinTries<10){
+      if(S.role==='guest'&&S.joinTries<26){
         S.joinTries++;
-        setStatus('wait','بندور على الغرفة…');
+        setStatus('wait','بندور على صاحبك… سيبه مفتوح');
         setTimeout(tryConnect,2200);
       }else{
         setStatus('wait','مفيش غرفة بالكود ده');
@@ -520,13 +552,17 @@ el.btnMic.onclick=async()=>{
 el.btnSpk2.onclick=()=>{S.spk=!S.spk;localStorage.setItem('gz_spk',S.spk?'1':'0');
   el.remote.muted=!S.spk; el.btnSpk2.classList.toggle('off',!S.spk); el.swSpk.classList.toggle('on',S.spk);};
 el.btnCopy.onclick=async()=>{
-  const txt=`كود غرفة المذاكرة: ${S.code}\nافتح اللينك واكتب الكود: https://tiktokyoutube-studio.github.io/ghorfa-mozakra/`;
+  const txt=`تعالى نذاكر — لينك غرفة المذاكرة:\n${roomUrl()}\nأو اكتب الكود: ${S.code}`;
   try{await navigator.clipboard.writeText(txt);toast('اتنسخ — ابعته لصاحبك');}
   catch(e){toast('الكود: '+S.code);}
 };
+if(el.btnCopyLink)el.btnCopyLink.onclick=async()=>{
+  try{await navigator.clipboard.writeText(roomUrl());toast('لينك الغرفة اتنسخ');}
+  catch(e){toast(roomUrl(),5000);}
+};
 el.btnShare.onclick=async()=>{
-  const link='https://tiktokyoutube-studio.github.io/ghorfa-mozakra/';
-  const txt=`تعالى نذاكر في غرفة المذاكرة — كود الغرفة ${S.code}\n${link}`;
+  const link=roomUrl();
+  const txt=`تعالى نذاكر في غرفة المذاكرة — افتح اللينك وهتدخل الغرفة على طول. كود الغرفة ${S.code}`;
   try{
     if(navigator.share){await navigator.share({title:'غرفة المذاكرة',text:txt,url:link});return;}
     window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
@@ -537,6 +573,7 @@ el.btnLeave.onclick=()=>{
   try{S.conn&&S.conn.close();S.peer&&S.peer.destroy();}catch(e){}
   if(S.mic){S.mic.getTracks().forEach(t=>t.stop());S.mic=null;}
   S.peer=null;S.conn=null;S.call=null;S.role=null;
+  try{history.replaceState(null,'',location.pathname);}catch(e){}
   endCall(); showHome();
 };
 
@@ -851,6 +888,7 @@ el.btnTalk.onclick=()=>{
 
 /* ================= boot ================= */
 renderSubjects(); syncSettings();
+autoJoinFromLink();
 el.remote.muted=!S.spk; el.btnSpk2.classList.toggle('off',!S.spk);
 window.addEventListener('beforeunload',()=>{send({t:'bye'});});
 document.addEventListener('click',function once(){ // unlock audio + voices on first tap

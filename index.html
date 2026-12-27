@@ -174,6 +174,7 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
     <div class="codebox">
       <span>كود الغرفة</span><b id="roomCode">00000</b>
       <button class="iconbtn" id="btnCopy" title="نسخ" style="width:32px;height:32px;font-size:.9rem">⧉</button>
+      <button class="iconbtn" id="btnShare" title="ابعت لصاحبك" style="width:32px;height:32px;font-size:.9rem">📤</button>
     </div>
     <span class="pill wait" id="statusPill">بانتظار صاحبك…</span>
   </div>
@@ -240,13 +241,22 @@ const S={
 const $=s=>document.querySelector(s);
 const el={};
 ['home','room','subjects','myName','btnCreate','btnJoin','joinBox','codeInput','btnJoinGo',
- 'roomCode','statusPill','btnLeave','btnCopy','btnMic','btnSpk2','callState','chat','quick',
+ 'roomCode','statusPill','btnLeave','btnCopy','btnShare','btnMic','btnSpk2','callState','chat','quick',
  'qInput','btnSend','btnTalk','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
 
 /* ================= helpers ================= */
 function toast(t,ms=2600){el.toast.textContent=t;el.toast.classList.remove('hidden');
   clearTimeout(toast._t);toast._t=setTimeout(()=>el.toast.classList.add('hidden'),ms);}
 function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function cleanAI(t){
+  let x=String(t||'');
+  x=x.replace(/```[\s\S]*?```/g,m=>m.replace(/```[a-z]*\n?/g,''));
+  x=x.replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\*([^*\n]+)\*/g,'$1');
+  x=x.replace(/^#{1,6}\s*/gm,'').replace(/`/g,'');
+  x=x.replace(/^\s*[-•]\s+/gm,'• ');
+  x=x.replace(/\n{3,}/g,'\n\n').trim();
+  return x;
+}
 function subjName(id){const s=SUBJ.find(x=>x.id===id);return s?s.name:id;}
 function rid(){return Math.random().toString(36).slice(2,10);}
 function newCode(){const a=new Uint32Array(1);(crypto.getRandomValues?crypto.getRandomValues(a):(a[0]=Date.now()));return String(10000+(a[0]%90000));}
@@ -410,7 +420,7 @@ function onData(d){
       showTyping('المستر'); S.pending=true; break;
     case 'aia':
       hideTyping(); S.pending=false;
-      addMsg({id:d.id,who:'ai',subject:d.subject,text:d.a}); speak(d.a); break;
+      addMsg({id:d.id,who:'ai',subject:d.subject,text:cleanAI(d.a)}); speak(d.a); break;
     case 'err':
       hideTyping(); S.pending=false; toast(d.m||'المستر مشغول شوية، جرّب تاني'); break;
     case 'subj':
@@ -468,6 +478,14 @@ el.btnCopy.onclick=async()=>{
   const txt=`كود غرفة المذاكرة: ${S.code}\nافتح اللينك واكتب الكود: https://tiktokyoutube-studio.github.io/ghorfa-mozakra/`;
   try{await navigator.clipboard.writeText(txt);toast('اتنسخ — ابعته لصاحبك');}
   catch(e){toast('الكود: '+S.code);}
+};
+el.btnShare.onclick=async()=>{
+  const link='https://tiktokyoutube-studio.github.io/ghorfa-mozakra/';
+  const txt=`تعالى نذاكر في غرفة المذاكرة — كود الغرفة ${S.code}\n${link}`;
+  try{
+    if(navigator.share){await navigator.share({title:'غرفة المذاكرة',text:txt,url:link});return;}
+    window.open('https://wa.me/?text='+encodeURIComponent(txt),'_blank');
+  }catch(e){}
 };
 el.btnLeave.onclick=()=>{
   send({t:'bye'});
@@ -599,7 +617,7 @@ async function ask(q){
   showTyping('المستر');
   el.qInput.value='';
   try{
-    const a=await aiAnswer(q);
+    const a=cleanAI(await aiAnswer(q));
     hideTyping(); S.pending=false;
     addMsg({id:'a'+id,who:'ai',subject:S.subject,text:a});
     send({t:'aia',id:'a'+id,q:q,a:a,subject:S.subject});

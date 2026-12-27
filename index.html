@@ -150,6 +150,7 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
   </div>
 
   <p class="hint">الغرفة بتشيل شخصين بس · المكالمة صوت · المساعد بيشرح من منهجك</p>
+  <p class="hint" style="margin-top:2px"><a href="ghorfa.apk" download style="color:var(--acc);font-weight:700;text-decoration:none">📲 حمّل تطبيق أندرويد</a></p>
 
   <details class="set">
     <summary>⚙️ الإعدادات</summary>
@@ -709,7 +710,8 @@ function findAudio(o){
 function showTtsHint(t){el.ttsHint.innerHTML='<b>🔊</b> '+(t||'بيجهّز الصوت…');el.ttsHint.classList.remove('hidden');}
 function hideTtsHint(){el.ttsHint.classList.add('hidden');}
 function stopSpeak(){try{el.ttsAudio.pause();el.ttsAudio.currentTime=0;}catch(e){}
-  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}}
+  try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
+  try{if(window.AndroidTTS)window.AndroidTTS.stop();}catch(e){}}
 
 async function geminiTTS(text){
   const key=S.gkey, voice=S.voice||'Charon';
@@ -749,7 +751,11 @@ async function geminiTTS(text){
 }
 
 function deviceSpeak(text){
-  if(!window.speechSynthesis||!text)return;
+  if(!text)return;
+  if(window.AndroidTTS){
+    try{ window.AndroidTTS.speak(String(text)); return; }catch(e){}
+  }
+  if(!window.speechSynthesis)return;
   try{
     speechSynthesis.cancel();
     const clean=String(text).replace(/[*_#`]/g,'');
@@ -804,11 +810,22 @@ async function speak(text,btn){
   playTts(url,btn);
 }
 
-/* ================= speech to text ================= */
+/* ================= speech to text (browser or APK bridge) ================= */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+const NATIVE=!!window.AndroidVoice;
 let rec=null;
-if(!SR){ el.btnTalk.classList.add('off'); el.btnTalk.style.opacity=.4; }
+window.__voiceResult=function(text){
+  if(!text)return;
+  el.qInput.value=text;
+  ask(text);
+};
+window.__voiceError=function(){ toast('مسمعتش — جرّب تاني'); };
+if(!SR && !NATIVE){ el.btnTalk.classList.add('off'); el.btnTalk.style.opacity=.4; }
 el.btnTalk.onclick=()=>{
+  if(NATIVE){
+    try{ window.AndroidVoice.startVoice(); }catch(e){ toast('المايك مش متاح'); }
+    return;
+  }
   if(!SR){toast('المتصفح ده مش بيدعم الكتابة بالصوت — استخدم كروم');return;}
   if(S.listening){try{rec.stop();}catch(e){}return;}
   try{

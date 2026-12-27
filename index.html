@@ -369,11 +369,13 @@ function showRoom(){
   el.roomCode.textContent=S.code;
   if(el.roomLink)el.roomLink.textContent=roomUrl(S.code);
   el.chat.innerHTML=''; S.msgs={}; renderSubjects();
-  setStatus('wait','بانتظار صاحبك…');
+  setStatus('wait', S.role==='guest' ? 'بندور على صاحبك… سيبه مفتوح' : 'بانتظار صاحبك…');
   addMsg({who:'ai',subject:S.subject,text:
     'أهلاً 👋 اختار المادة من فوق، واسألني أي حاجة في المنهج وأنا أشرحلك بالراحة.\n'+
-    'لو صاحبك لسه ما دخلش، ابعتله الكود من زر 📤 فوق، وهو يكتبه في «الانضمام إلى الغرفة».\n'+
-    'وانتوا الاتنين هتشوفوا نفس الأسئلة ونفس الشرح.'});
+    (S.role==='guest'
+      ? 'انت جوه الغرفة باللينك. لو صاحبك لسه ما فتحهاش، سيبه مفتوح وهو هيدخل لوحده.'
+      : 'ابعت لينك الغرفة لصاحبك من زر 📤 فوق — أول ما يفتحه هيدخل الغرفة على طول من غير كود.')+
+    '\nوانتوا الاتنين هتشوفوا نفس الأسئلة ونفس الشرح.'});
 }
 function showHome(){
   el.room.classList.add('hidden'); el.home.classList.remove('hidden');

@@ -166,24 +166,26 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
         <div>صوت المكالمة<small>اسمعه من سماعة التليفون</small></div>
         <div class="switch on" id="swSpk"></div>
       </div>
-      <div style="font-size:.78rem;color:#ffd79a;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.25);padding:9px 11px;border-radius:10px;line-height:1.5">
-        من غير مفتاح، المساعد بيسمح بسؤال كل ٤٥ ثانية، وصوته صوت الموبايل. بمفتاح Gemini مجاني من aistudio.google.com: الشرح أسرع وأدق، والصوت بيبقى صوت Gemini الطبيعي (مجاني على الخطة المجانية).
-      </div>
-      <div class="setline"><div>صوت المستر<small>بيشتغل لما تحط مفتاح Gemini</small></div></div>
-      <select id="voiceSel" class="vsel">
-        <option value="Charon">شارون — صوت معلّم</option>
-        <option value="Kore">كوري — واضح وهادي</option>
-        <option value="Sulafat">سولافات — دافئ</option>
-        <option value="Sadaltager">سادالتاجر — خبير</option>
-        <option value="Puck">باك — حيوي</option>
-      </select>
       <button class="btn small" id="btnTestVoice" style="align-self:flex-start">🔊 جرّب الصوت</button>
-      <div class="keyrow">
-        <div class="setline" style="margin-bottom:6px">
-          <div>مفتاح Gemini (اختياري)<small>لو حطيته، الشرح يبقى أدق وأسرع. من aistudio.google.com مجانًا</small></div>
+      <details class="set" style="margin:0;border-style:dashed">
+        <summary style="padding:10px 0">متقدم (اختياري) — مفتاح Gemini وصوت المستر</summary>
+        <div class="body">
+          <div style="font-size:.78rem;color:#ffd79a;background:rgba(255,179,64,.1);border:1px solid rgba(255,179,64,.25);padding:9px 11px;border-radius:10px;line-height:1.5">
+            من غير أي مفتاح الشرح شغال بصوت طبيعي، ولو الصوت مش راضي يشتغل عندك هيتحول لصوت الموبايل. مفتاح Gemini المجاني من aistudio.google.com بيخلي الشرح أسرع وأدق كمان.
+          </div>
+          <div class="setline"><div>صوت المستر<small>بيشتغل مع مفتاح Gemini</small></div></div>
+          <select id="voiceSel" class="vsel">
+            <option value="Charon">شارون — صوت معلّم</option>
+            <option value="Kore">كوري — واضح وهادي</option>
+            <option value="Sulafat">سولافات — دافئ</option>
+            <option value="Sadaltager">سادالتاجر — خبير</option>
+            <option value="Puck">باك — حيوي</option>
+          </select>
+          <div class="keyrow">
+            <input id="gkey" placeholder="AIza... (اختياري)" autocomplete="off" spellcheck="false">
+          </div>
         </div>
-        <input id="gkey" placeholder="AIza... (اختياري)" autocomplete="off" spellcheck="false">
-      </div>
+      </details>
     </div>
   </details>
 </div>
@@ -750,7 +752,8 @@ function showTtsHint(t){el.ttsHint.innerHTML='<b>🔊</b> '+(t||'بيجهّز ا
 function hideTtsHint(){el.ttsHint.classList.add('hidden');}
 function stopSpeak(){try{el.ttsAudio.pause();el.ttsAudio.currentTime=0;}catch(e){}
   try{if(window.speechSynthesis)speechSynthesis.cancel();}catch(e){}
-  try{if(window.AndroidTTS)window.AndroidTTS.stop();}catch(e){}}
+  try{if(window.AndroidTTS)window.AndroidTTS.stop();}catch(e){}
+  try{if(window.__neuralAudio){window.__neuralAudio.pause();window.__neuralAudio.src='';}}catch(e){}}
 
 async function geminiTTS(text){
   const key=S.gkey, voice=S.voice||'Charon';
@@ -812,6 +815,70 @@ function deviceSpeak(text){
   }catch(e){}
 }
 
+/* --- keyless neural voice (no key, no setup) --- */
+let gttsBroken=false;
+const gcache=new Map();
+function gttsChunks(text){
+  const clean=String(text).replace(/[*_#`]/g,' ').replace(/\s+/g,' ').trim();
+  if(!clean)return [];
+  const parts=clean.split(/(?<=[.!؟،\n])\s+/).filter(Boolean);
+  const out=[]; let buf='';
+  for(const p of parts){
+    if(buf&&(buf+' '+p).length>170){ if(buf)out.push(buf.trim()); buf=p; }
+    else buf=buf?buf+' '+p:p;
+  }
+  if(buf)out.push(buf.trim());
+  const fin=[];
+  for(const c of out){
+    let t=c;
+    while(t.length>190){
+      let cut=t.lastIndexOf(' ',190); if(cut<60)cut=190;
+      fin.push(t.slice(0,cut)); t=t.slice(cut).trim();
+    }
+    if(t)fin.push(t);
+  }
+  return fin.slice(0,8);
+}
+function gttsUrl(t){
+  return 'https://code.responsivevoice.org/getvoice.php?t='+encodeURIComponent(t)+
+         '&tl=ar&sv=g1&vn=&pitch=0.5&rate=0.5&vol=1';
+}
+function playChunk(a,url,cap){
+  return new Promise((res)=>{
+    let s=false; const fin=(v)=>{if(!s){s=true;res(v);}};
+    const to=setTimeout(()=>fin(false),cap||15000);
+    a.onended=()=>{clearTimeout(to);fin(true);};
+    a.onerror=()=>{clearTimeout(to);fin(false);};
+    a.src=url;
+    const p=a.play();
+    if(p&&p.catch)p.catch(()=>{clearTimeout(to);fin(false);});
+  });
+}
+async function neuralSpeak(text,btn){
+  if(gttsBroken||!text)return false;
+  const key='n'+hashStr(text);
+  let chunks=gcache.get(key);
+  if(!chunks){ chunks=gttsChunks(text); gcache.set(key,chunks); }
+  if(!chunks.length)return false;
+  showTtsHint('بيجهّز الصوت…');
+  const a=new Audio(); a.preload='auto';
+  const first=await new Promise((res)=>{
+    let s=false; const fin=(v)=>{if(!s){s=true;res(v);}};
+    const to=setTimeout(()=>fin(false),5000);
+    a.oncanplay=()=>{clearTimeout(to);fin(true);};
+    a.onerror=()=>{clearTimeout(to);fin(false);};
+    a.src=gttsUrl(chunks[0]); a.load();
+  });
+  hideTtsHint();
+  if(!first){ gttsBroken=true; return false; }
+  window.__neuralAudio=a;
+  for(let i=0;i<chunks.length;i++){
+    const ok=await playChunk(a,gttsUrl(chunks[i]));
+    if(!ok){ if(i===0){gttsBroken=true;return false;} break; }
+  }
+  return true;
+}
+
 function playTts(url,btn){
   try{
     el.ttsAudio.src=url;
@@ -824,7 +891,10 @@ async function speak(text,btn){
   if(!S.tts||!text)return;
   stopSpeak();
   const clean=String(text).replace(/[*_#`]/g,'').slice(0,1400);
-  if(!S.gkey||S.badKey){ deviceSpeak(clean); return; }
+  if(!S.gkey||S.badKey){
+    if(await neuralSpeak(clean,btn))return;
+    deviceSpeak(clean); return;
+  }
   const ck=hashStr(clean)+'|'+S.voice;
   const hit=ttsCache.get(ck);
   if(hit){ playTts(hit,btn); return; }
@@ -839,7 +909,7 @@ async function speak(text,btn){
     toast('مفتاح Gemini مش مقبول — الشرح هيشتغل بصوت الموبايل. راجع المفتاح في الإعدادات.',5000);
     deviceSpeak(clean); return;
   }
-  if(!url){ deviceSpeak(clean); return; }
+  if(!url){ if(await neuralSpeak(clean,btn))return; deviceSpeak(clean); return; }
   if(ttsCache.size>=TTS_MAX){
     const k=ttsCache.keys().next().value;
     try{URL.revokeObjectURL(ttsCache.get(k));}catch(e){}

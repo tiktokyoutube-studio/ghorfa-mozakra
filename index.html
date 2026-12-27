@@ -69,6 +69,10 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
 .keyrow input{width:100%;padding:11px 12px;border-radius:10px;background:var(--bg2);border:1px solid var(--line);color:var(--txt);font-size:.85rem;direction:ltr}
 
 /* ===== room ===== */
+.roomsubj{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid var(--line);scrollbar-width:none}
+.roomsubj::-webkit-scrollbar{display:none}
+.roomsubj button{flex:0 0 auto;padding:6px 11px;border-radius:20px;background:var(--card);border:1px solid var(--line);font-size:.78rem;color:var(--mut);font-weight:700}
+.roomsubj button.on{background:rgba(55,208,176,.16);border-color:var(--acc);color:#c9fff2}
 #room{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:640px;margin:0 auto}
 .topbar{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);
   background:rgba(10,16,32,.85);backdrop-filter:blur(8px)}
@@ -185,6 +189,8 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
     <span id="callState">المكالمة لسه ما بدأتش</span>
   </div>
 
+  <div class="roomsubj" id="roomSubj"></div>
+
   <div class="chat" id="chat"></div>
 
   <div class="quick" id="quick">
@@ -242,7 +248,7 @@ const $=s=>document.querySelector(s);
 const el={};
 ['home','room','subjects','myName','btnCreate','btnJoin','joinBox','codeInput','btnJoinGo',
  'roomCode','statusPill','btnLeave','btnCopy','btnShare','btnMic','btnSpk2','callState','chat','quick',
- 'qInput','btnSend','btnTalk','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
+ 'qInput','btnSend','btnTalk','roomSubj','remote','toast','swTts','swSpk','gkey'].forEach(k=>el[k]=document.getElementById(k));
 
 /* ================= helpers ================= */
 function toast(t,ms=2600){el.toast.textContent=t;el.toast.classList.remove('hidden');
@@ -262,12 +268,22 @@ function rid(){return Math.random().toString(36).slice(2,10);}
 function newCode(){const a=new Uint32Array(1);(crypto.getRandomValues?crypto.getRandomValues(a):(a[0]=Date.now()));return String(10000+(a[0]%90000));}
 
 /* ================= home screen ================= */
+function setSubject(id,announce){
+  S.subject=id;localStorage.setItem('gz_subj',id);renderSubjects();
+  if(announce&&S.role)send({t:'subj',s:id});
+}
 function renderSubjects(){
   el.subjects.innerHTML=SUBJ.map(s=>
     `<button class="subj ${s.id===S.subject?'on':''}" data-s="${s.id}"><i>${s.icon}</i>${s.name}</button>`).join('');
-  el.subjects.querySelectorAll('.subj').forEach(b=>b.onclick=()=>{
-    S.subject=b.dataset.s;localStorage.setItem('gz_subj',S.subject);renderSubjects();
-  });
+  el.subjects.querySelectorAll('.subj').forEach(b=>b.onclick=()=>setSubject(b.dataset.s,true));
+  if(el.roomSubj){
+    el.roomSubj.innerHTML=SUBJ.map(s=>
+      `<button class="${s.id===S.subject?'on':''}" data-s="${s.id}">${s.icon} ${s.name}</button>`).join('');
+    el.roomSubj.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+      setSubject(b.dataset.s,true);
+      sysLine('المادة اتغيرت لـ '+subjName(S.subject));
+    });
+  }
 }
 function syncSettings(){
   el.myName.value=S.name; el.gkey.value=S.gkey;
@@ -296,8 +312,12 @@ el.codeInput.onkeydown=e=>{if(e.key==='Enter')el.btnJoinGo.click();};
 function showRoom(){
   el.home.classList.add('hidden'); el.room.classList.remove('hidden');
   el.roomCode.textContent=S.code;
-  el.chat.innerHTML=''; S.msgs={};
+  el.chat.innerHTML=''; S.msgs={}; renderSubjects();
   setStatus('wait','بانتظار صاحبك…');
+  addMsg({who:'ai',subject:S.subject,text:
+    'أهلاً 👋 اختار المادة من فوق، واسألني أي حاجة في المنهج وأنا أشرحلك بالراحة.\n'+
+    'لو صاحبك لسه ما دخلش، ابعتله الكود من زر 📤 فوق، وهو يكتبه في «الانضمام إلى الغرفة».\n'+
+    'وانتوا الاتنين هتشوفوا نفس الأسئلة ونفس الشرح.'});
 }
 function showHome(){
   el.room.classList.add('hidden'); el.home.classList.remove('hidden');
@@ -424,7 +444,8 @@ function onData(d){
     case 'err':
       hideTyping(); S.pending=false; toast(d.m||'المستر مشغول شوية، جرّب تاني'); break;
     case 'subj':
-      S.subject=d.s; renderSubjects(); break;
+      S.subject=d.s; renderSubjects();
+      sysLine('صاحبك غيّر المادة لـ '+subjName(d.s)); break;
     case 'nom':
       if(S.mic&&!S.call)startCall(); break;
     case 'bye':

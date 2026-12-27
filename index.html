@@ -254,6 +254,7 @@ const S={
   spk:localStorage.getItem('gz_spk')!=='0',
   gkey:localStorage.getItem('gz_gkey')||'',
   voice:localStorage.getItem('gz_voice')||'Charon',
+  badKey:false,
   role:null, code:null,
   peer:null, conn:null, call:null,
   mic:null, micDenied:false, muted:false,
@@ -310,7 +311,7 @@ function syncSettings(){
 el.swTts.onclick=()=>{S.tts=!S.tts;localStorage.setItem('gz_tts',S.tts?'1':'0');syncSettings();};
 el.swSpk.onclick=()=>{S.spk=!S.spk;localStorage.setItem('gz_spk',S.spk?'1':'0');syncSettings();
   el.remote.muted=!S.spk; el.btnSpk2.classList.toggle('off',!S.spk);};
-el.gkey.onchange=()=>{S.gkey=el.gkey.value.trim();localStorage.setItem('gz_gkey',S.gkey);};
+el.gkey.onchange=()=>{S.gkey=el.gkey.value.trim();S.badKey=false;localStorage.setItem('gz_gkey',S.gkey);};
 el.voiceSel.onchange=()=>{S.voice=el.voiceSel.value;localStorage.setItem('gz_voice',S.voice);};
 el.btnTestVoice.onclick=()=>{
   if(!S.tts){S.tts=true;localStorage.setItem('gz_tts','1');syncSettings();}
@@ -732,7 +733,11 @@ async function geminiTTS(text){
       const sep=url.indexOf('?')>=0?'&':'?';
       const r=await fetch(url+sep+'key='+encodeURIComponent(key),{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify(body)});
-      if(!r.ok)continue;
+      if(!r.ok){
+        let et=''; try{et=await r.text();}catch(e){}
+        if(r.status===401||r.status===403||et.indexOf('API_KEY_INVALID')>=0||et.indexOf('API key not valid')>=0)return 'BADKEY';
+        continue;
+      }
       const j=await r.json();
       const a=findAudio(j); if(!a)continue;
       const bytes=b64bytes(a.b64);
@@ -774,7 +779,7 @@ async function speak(text,btn){
   if(!S.tts||!text)return;
   stopSpeak();
   const clean=String(text).replace(/[*_#`]/g,'').slice(0,1400);
-  if(!S.gkey){ deviceSpeak(clean); return; }
+  if(!S.gkey||S.badKey){ deviceSpeak(clean); return; }
   const ck=hashStr(clean)+'|'+S.voice;
   const hit=ttsCache.get(ck);
   if(hit){ playTts(hit,btn); return; }
@@ -784,6 +789,11 @@ async function speak(text,btn){
   try{ url=await geminiTTS(clean); }catch(e){}
   hideTtsHint();
   if(btn)btn.textContent='🔊';
+  if(url==='BADKEY'){
+    S.badKey=true;
+    toast('مفتاح Gemini مش مقبول — الشرح هيشتغل بصوت الموبايل. راجع المفتاح في الإعدادات.',5000);
+    deviceSpeak(clean); return;
+  }
   if(!url){ deviceSpeak(clean); return; }
   if(ttsCache.size>=TTS_MAX){
     const k=ttsCache.keys().next().value;

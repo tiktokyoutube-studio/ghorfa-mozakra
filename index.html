@@ -239,6 +239,7 @@ details.set .body{padding:0 0 14px;display:flex;flex-direction:column;gap:12px}
 <div id="toast" class="toast hidden"></div>
 
 <script src="peerjs.min.js"></script>
+<script src="supabase.js"></script>
 <script src="kb.js"></script>
 <script>
 'use strict';
@@ -257,6 +258,8 @@ const ICE={iceServers:[
   {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
 ]};
 const PREFIX='ghorfa-v1-';
+const SB_URL='https://lhcivfuagoymrvrxivrv.supabase.co';
+const SB_KEY='sb_publishable_uavQVogw12fWRvXLgNK61g_Dynl-i0B';
 
 /* ================= state ================= */
 const S={
@@ -270,7 +273,8 @@ const S={
   role:null, code:null,
   peer:null, conn:null, call:null,
   mic:null, micDenied:false, muted:false,
-  joinTries:0, msgs:{}, pending:false, listening:false
+  joinTries:0, msgs:{}, pending:false, listening:false,
+  pid:'p'+Math.random().toString(36).slice(2,9), sb:null, chan:null, peerSeen:false, joinTimer:null
 };
 
 const $=s=>document.querySelector(s);
@@ -419,13 +423,71 @@ function hideTyping(){if(typingEl){typingEl.remove();typingEl=null;}}
 
 /* ================= peer / room ================= */
 function createRoom(){
-  S.code=newCode(); S.role='host'; showRoom(); initMic(); startPeer();
+  S.code=newCode(); S.role='host'; S.peerSeen=false; showRoom(); initMic(); startPeer(); joinRoomSync(); watchJoin();
 }
 function joinRoom(code){
-  S.code=code; S.role='guest'; S.joinTries=0; showRoom(); initMic(); startPeer();
+  S.code=code; S.role='guest'; S.joinTries=0; S.peerSeen=false; showRoom(); initMic(); startPeer(); joinRoomSync(); watchJoin();
 }
+function watchJoin(){
+  clearTimeout(S.joinTimer);
+  S.joinTimer=setTimeout(()=>{
+    if(S.peerSeen)return;
+    if(S.role==='guest'){
+      setStatus('wait','مش لاقي صاحبك — بنحاول تاني…');
+      sysLine('لسه ما وصلناش لصاحبك. اتأكد إنه فاتح نفس الغرفة، وسيبه مفتوح — بنجرب كل شوية.');
+    }else{
+      sysLine('الغرفة جاهزة واللينك شغال. ابعت اللينك لصاحبك من زر 📤.');
+    }
+  },12000);
+}
+function hostPeerId(code){ return PREFIX+(code||S.code)+'-h'; }
+
+/* ---------- room sync over Supabase Realtime (works without WebRTC) ---------- */
+function sbReady(){ return !!(window.supabase && SB_URL && SB_KEY); }
+function roomTopic(code){ return 'ghorfa_room_'+code; }
+
+async function joinRoomSync(){
+  if(!sbReady())return;
+  try{
+    if(!S.sb)S.sb=window.supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:false,autoRefreshToken:false}});
+    if(S.chan){ try{S.chan.unsubscribe();}catch(e){} S.chan=null; }
+    const ch=S.sb.channel(roomTopic(S.code),{config:{broadcast:{self:false},presence:{key:S.pid}}});
+    S.chan=ch;
+    ch.on('presence',{event:'sync'},()=>onPeers());
+    ch.on('presence',{event:'join'},()=>onPeers());
+    ch.on('presence',{event:'leave'},()=>onPeers());
+    ch.on('broadcast',{event:'msg'},(m)=>{ if(m&&m.payload)onData(m.payload); });
+    ch.subscribe(async(status)=>{
+      if(status==='SUBSCRIBED'){
+        try{ await ch.track({name:S.name||'صاحبك',pid:S.pid,role:S.role||'guest'}); }catch(e){}
+        onPeers();
+      }
+    });
+  }catch(e){}
+}
+function peerList(){
+  try{
+    if(!S.chan)return [];
+    const st=S.chan.presenceState()||{};
+    const out=[];
+    Object.keys(st).forEach(k=>{ (st[k]||[]).forEach(p=>{ if(p&&p.pid!==S.pid)out.push(p); }); });
+    return out;
+  }catch(e){ return []; }
+}
+function onPeers(){
+  const others=peerList();
+  if(others.length){
+    const nm=others[0].name||'صاحبك';
+    setStatus('ok','متصل ✓ — '+nm);
+    if(!S.peerSeen){ S.peerSeen=true; sysLine('صاحبك '+nm+' جوه الغرفة'); send({t:'hi',name:S.name||'صاحبك',subject:S.subject}); }
+  }else{
+    if(S.peerSeen){ S.peerSeen=false; sysLine('صاحبك خرج من الغرفة'); }
+    setStatus('wait', S.role==='guest' ? 'بندور على صاحبك… سيبه مفتوح' : 'مستني صاحبك يدخل بالكود أو اللينك');
+  }
+}
+
 function startPeer(){
-  const id=S.role==='host'?PREFIX+S.code+'-h':undefined;
+  const id=S.role==='host'?hostPeerId(S.code):undefined;
   let p;
   try{p=new Peer(id,{debug:1,config:ICE});}catch(e){toast('مشكلة في الاتصال، جرّب تاني');return;}
   S.peer=p;
@@ -460,7 +522,7 @@ function startPeer(){
 }
 function tryConnect(){
   if(!S.peer||S.peer.destroyed)return;
-  const c=S.peer.connect(PREFIX+S.code+'-h',{reliable:true,serialization:'json'});
+  const c=S.peer.connect(hostPeerId(S.code),{reliable:true,serialization:'json'});
   bindConn(c);
 }
 function bindConn(c){
@@ -483,7 +545,10 @@ function bindConn(c){
   });
   c.on('error',()=>{});
 }
-function send(o){ if(S.conn&&S.conn.open){try{S.conn.send(o);}catch(e){}} }
+function send(o){
+  if(S.conn&&S.conn.open){try{S.conn.send(o);}catch(e){}}
+  try{ if(S.chan)S.chan.send({type:'broadcast',event:'msg',payload:o}); }catch(e){}
+}
 
 function onData(d){
   if(!d||typeof d!=='object')return;
@@ -527,7 +592,7 @@ async function initMic(){
 }
 function startCall(){
   if(!S.peer||!S.conn||!S.conn.open||!S.mic||S.call)return;
-  const target=S.role==='guest'?PREFIX+S.code+'-h':(S.conn&&S.conn.peer);
+  const target=S.role==='guest'?hostPeerId(S.code):(S.conn&&S.conn.peer);
   if(!target)return;
   try{
     const c=S.peer.call(target,S.mic);
@@ -576,6 +641,9 @@ el.btnLeave.onclick=()=>{
   send({t:'bye'});
   try{S.conn&&S.conn.close();S.peer&&S.peer.destroy();}catch(e){}
   if(S.mic){S.mic.getTracks().forEach(t=>t.stop());S.mic=null;}
+  try{ if(S.chan)S.chan.unsubscribe(); }catch(e){}
+  clearTimeout(S.joinTimer);
+  S.chan=null;S.peerSeen=false;
   S.peer=null;S.conn=null;S.call=null;S.role=null;
   try{history.replaceState(null,'',location.pathname);}catch(e){}
   endCall(); showHome();
